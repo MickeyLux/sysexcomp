@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#0f172a" />
-  <title>SysEx Bulk Diff</title>
+  <title>SysEx Guided Parameter Mapper</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -15,13 +15,8 @@
       --muted: #94a3b8;
       --accent: #38bdf8;
       --accent-dark: #0284c7;
-      --diff-bg: rgba(245, 158, 11, 0.22);
-      --diff-border: #f59e0b;
-      --diff-text: #fde68a;
-      --len-bg: rgba(239, 68, 68, 0.22);
-      --len-border: #ef4444;
-      --len-text: #fecaca;
       --ok: #22c55e;
+      --warn: #f59e0b;
       --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     }
 
@@ -32,13 +27,18 @@
       font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
       background: var(--bg);
       color: var(--text);
-      line-height: 1.4;
+      line-height: 1.45;
       padding: 1rem;
     }
 
-    header, .panel {
-      max-width: 1100px;
-      margin: 0 auto 1rem auto;
+    .wrap {
+      max-width: 1060px;
+      margin: 0 auto;
+      display: grid;
+      gap: 1rem;
+    }
+
+    .panel {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 10px;
@@ -46,579 +46,571 @@
     }
 
     h1 {
-      margin: 0 0 0.35rem 0;
-      font-size: 1.25rem;
+      margin: 0;
+      font-size: 1.18rem;
       display: flex;
-      align-items: center;
       justify-content: space-between;
-      gap: 0.5rem;
+      align-items: center;
       flex-wrap: wrap;
+      gap: 0.5rem;
     }
 
-    .status-pill {
+    h2 {
+      margin: 0 0 0.5rem 0;
+      font-size: 0.96rem;
+      color: var(--accent);
+    }
+
+    .pill {
       font-size: 0.78rem;
-      font-weight: 600;
-      padding: 0.25rem 0.6rem;
+      padding: 0.22rem 0.6rem;
       border-radius: 999px;
       background: var(--surface-alt);
       border: 1px solid var(--border);
       color: var(--muted);
     }
 
-    .status-pill.ready {
+    .pill.ready {
       border-color: var(--ok);
       color: #86efac;
     }
 
-    .controls-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-      gap: 0.75rem;
-      margin-top: 0.75rem;
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      align-items: center;
     }
 
-    .control-box {
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 0.75rem;
+    }
+
+    .box {
       background: var(--surface-alt);
       border: 1px solid var(--border);
       border-radius: 8px;
       padding: 0.75rem;
     }
 
-    .control-box h2 {
-      margin: 0 0 0.5rem 0;
-      font-size: 0.92rem;
-      color: var(--accent);
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-    }
-
-    .meta {
-      font-size: 0.8rem;
-      color: var(--muted);
-      font-family: var(--mono);
-    }
-
-    .btn-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.5rem;
-      margin-top: 0.5rem;
-    }
-
-    button, select, label.file-btn {
+    button, select, input[type="number"] {
       font: inherit;
-      font-size: 0.85rem;
-      padding: 0.45rem 0.75rem;
+      font-size: 0.84rem;
+      padding: 0.45rem 0.7rem;
       border-radius: 6px;
       border: 1px solid var(--border);
       background: #1e293b;
       color: var(--text);
-      cursor: pointer;
     }
 
-    select {
-      width: 100%;
-      margin-top: 0.35rem;
-    }
-
+    button { cursor: pointer; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
     button.primary {
       background: var(--accent-dark);
       border-color: var(--accent);
       font-weight: 600;
     }
-
     button.armed {
       background: #b45309;
-      border-color: #f59e0b;
+      border-color: var(--warn);
       color: #fff;
       font-weight: 600;
     }
 
-    button:disabled {
-      opacity: 0.45;
-      cursor: not-allowed;
+    .mono { font-family: var(--mono); }
+    .muted { color: var(--muted); font-size: 0.82rem; }
+
+    .guide-banner {
+      background: rgba(56, 189, 248, 0.08);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      border-radius: 8px;
+      padding: 0.75rem;
+      margin-top: 0.6rem;
     }
 
-    label.file-btn input {
-      display: none;
-    }
-
-    .summary-bar {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 1rem;
-      justify-content: space-between;
-      align-items: center;
-      font-size: 0.85rem;
-      color: var(--muted);
-      padding-bottom: 0.75rem;
-      border-bottom: 1px solid var(--border);
-      margin-bottom: 0.75rem;
-    }
-
-    .inspector {
-      font-family: var(--mono);
-      font-size: 0.82rem;
-      background: var(--surface-alt);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 0.55rem 0.75rem;
-      margin-bottom: 0.75rem;
-      min-height: 2.3rem;
-      color: var(--accent);
-    }
-
-    .diff-container {
-      overflow-x: auto;
-      font-family: var(--mono);
-      font-size: 0.82rem;
-    }
-
-    .row {
-      display: grid;
-      grid-template-columns: 72px 1fr 1fr;
-      gap: 0.75rem;
-      padding: 0.35rem 0.25rem;
-      border-bottom: 1px solid rgba(51, 65, 85, 0.55);
-      align-items: start;
-    }
-
-    .row.header-row {
-      font-weight: 700;
-      color: var(--muted);
-      border-bottom: 1px solid var(--border);
-      position: sticky;
-      top: 0;
-      background: var(--surface);
-    }
-
-    .offset {
-      color: var(--muted);
-      user-select: none;
-    }
-
-    .byte-group {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 4px;
-    }
-
-    .byte {
+    .diff-chip {
       display: inline-block;
-      min-width: 1.65rem;
-      text-align: center;
-      padding: 1px 3px;
-      border-radius: 4px;
-      border: 1px solid transparent;
-      cursor: pointer;
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      padding: 0.2rem 0.45rem;
+      border-radius: 5px;
+      background: rgba(245, 158, 11, 0.18);
+      border: 1px solid var(--warn);
+      color: #fde68a;
+      margin: 0.15rem 0.25rem 0.15rem 0;
     }
 
-    .byte:hover {
-      border-color: var(--accent);
+    .diff-chip.checksum {
+      background: rgba(148, 163, 184, 0.15);
+      border-color: var(--muted);
+      color: var(--muted);
     }
 
-    .byte.changed {
-      background: var(--diff-bg);
-      border-color: var(--diff-border);
-      color: var(--diff-text);
-      font-weight: 700;
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.82rem;
     }
 
-    .byte.length-diff {
-      background: var(--len-bg);
-      border-color: var(--len-border);
-      color: var(--len-text);
-      font-weight: 700;
+    th, td {
+      text-align: left;
+      padding: 0.45rem 0.5rem;
+      border-bottom: 1px solid rgba(51, 65, 85, 0.6);
+      vertical-align: top;
     }
 
-    .byte.empty {
-      color: #475569;
-    }
+    th { color: var(--muted); font-weight: 600; }
 
-    @media (max-width: 720px) {
-      .row {
-        grid-template-columns: 58px 1fr;
-      }
-      .row .col-b {
-        grid-column: 2;
-      }
+    textarea {
+      width: 100%;
+      min-height: 170px;
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      background: var(--surface-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.65rem;
     }
   </style>
 </head>
 <body>
+  <div class="wrap">
+    <header class="panel">
+      <h1>
+        <span>SysEx Guided Parameter Mapper</span>
+        <span id="midiStatus" class="pill">MIDI Not Initialized</span>
+      </h1>
+      <div class="row" style="margin-top:0.65rem;">
+        <button id="connectMidiBtn" class="primary">Enable Web MIDI (SysEx)</button>
+        <select id="midiInputSelect" disabled><option value="">-- Select MIDI Input --</option></select>
+        <label class="muted">Checksum Offset (optional):
+          <input id="checksumOffsetInput" type="number" min="0" max="4096" placeholder="e.g. 146" style="width:92px;" />
+        </label>
+        <button id="resetStorageBtn">Reset Saved Map</button>
+      </div>
+    </header>
 
-  <header>
-    <h1>
-      <span>SysEx Bulk Hex Diff</span>
-      <span id="midiStatus" class="status-pill">MIDI Not Initialized</span>
-    </h1>
-    <div class="btn-row">
-      <button id="connectMidiBtn" class="primary">Enable Web MIDI (SysEx)</button>
-      <button id="clearAllBtn">Clear Both Dumps</button>
-    </div>
+    <section class="panel">
+      <h2>Guided Step-by-Step Capture</h2>
+      <div class="row">
+        <label class="muted">Parameter:
+          <select id="paramSelect"></select>
+        </label>
+        <button id="prevParamBtn">← Prev</button>
+        <button id="nextParamBtn">Next →</button>
+        <span id="progressLabel" class="muted mono"></span>
+      </div>
 
-    <div class="controls-grid">
-      <div class="control-box">
-        <h2>MIDI Input</h2>
-        <select id="midiInputSelect" disabled>
-          <option value="">-- Connect MIDI first --</option>
-        </select>
-        <div class="meta" style="margin-top:0.4rem;">
-          Arm A or B, then trigger a bulk dump on your hardware.
+      <div id="guideBanner" class="guide-banner"></div>
+
+      <div class="grid-2" style="margin-top:0.75rem;">
+        <div class="box">
+          <h2>1. Baseline Dump <span id="baseMeta" class="muted mono">empty</span></h2>
+          <div class="row">
+            <button id="armBaseBtn" disabled>Arm Baseline Capture</button>
+            <span id="baseNote" class="muted mono"></span>
+          </div>
+        </div>
+        <div class="box">
+          <h2>2. Changed Dump <span id="chgMeta" class="muted mono">empty</span></h2>
+          <div class="row">
+            <button id="armChgBtn" disabled>Arm Changed Capture</button>
+            <span id="chgNote" class="muted mono"></span>
+          </div>
         </div>
       </div>
 
-      <div class="control-box">
-        <h2>
-          <span>Dump A</span>
-          <span id="metaA" class="meta">0 bytes</span>
-        </h2>
-        <div class="btn-row">
-          <button id="armABtn" disabled>Capture Dump A</button>
-          <label class="file-btn">Load .syx
-            <input type="file" id="fileA" accept=".syx,.bin,application/octet-stream" />
-          </label>
-        </div>
+      <div style="margin-top:0.75rem;">
+        <div class="muted" style="margin-bottom:0.3rem;">Detected Byte Changes for Current Parameter:</div>
+        <div id="currentDiffs" class="muted">Capture both Baseline and Changed dumps to compute byte deltas.</div>
       </div>
+    </section>
 
-      <div class="control-box">
-        <h2>
-          <span>Dump B</span>
-          <span id="metaB" class="meta">0 bytes</span>
-        </h2>
-        <div class="btn-row">
-          <button id="armBBtn" disabled>Capture Dump B</button>
-          <label class="file-btn">Load .syx
-            <input type="file" id="fileB" accept=".syx,.bin,application/octet-stream" />
-          </label>
-        </div>
+    <section class="panel">
+      <h2>Recorded Parameter Offsets (Saved in localStorage)</h2>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Parameter</th>
+              <th>Status</th>
+              <th>Changed Offsets</th>
+              <th>Byte Transitions (Hex / ASCII)</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="mapTableBody"></tbody>
+        </table>
       </div>
-    </div>
-  </header>
+    </section>
 
-  <main class="panel">
-    <div class="summary-bar">
-      <span id="diffSummary">Waiting for Dump A and Dump B...</span>
-      <label style="display:flex;align-items:center;gap:0.4rem;cursor:pointer;">
-        <input type="checkbox" id="onlyDiffRowsCheckbox" />
-        Show only rows with differences
-      </label>
-    </div>
-
-    <div id="inspector" class="inspector">
-      Tap or hover any byte to inspect offset, hex, decimal, and 7-bit binary values.
-    </div>
-
-    <div id="diffContainer" class="diff-container"></div>
-  </main>
+    <section class="panel">
+      <h2>Export Mapping for Implementation</h2>
+      <div class="row" style="margin-bottom:0.5rem;">
+        <button id="copyJsonBtn" class="primary">Copy JSON</button>
+        <button id="downloadJsonBtn">Download mapping.json</button>
+        <span id="exportFeedback" class="muted"></span>
+      </div>
+      <textarea id="exportArea" readonly></textarea>
+    </section>
+  </div>
 
   <script>
-    // Minimal inline PWA manifest + Service Worker registration for offline caching
-    (function setupOfflinePWA() {
-      const manifest = {
-        name: "SysEx Bulk Hex Diff",
-        short_name: "SysEx Diff",
-        start_url: ".",
-        display: "standalone",
-        background_color: "#0f172a",
-        theme_color: "#0f172a"
-      };
-      const manifestBlob = new Blob([JSON.stringify(manifest)], { type: "application/manifest+json" });
-      const link = document.createElement("link");
-      link.rel = "manifest";
-      link.href = URL.createObjectURL(manifestBlob);
-      document.head.appendChild(link);
+    const STORAGE_KEY = "dg60fx_sysex_guided_map_v1";
 
-      if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-        const swCode = `
-          const CACHE = "sysex-diff-v1";
-          self.addEventListener("install", e => {
-            e.waitUntil(caches.open(CACHE).then(c => c.addAll(["./"])));
-            self.skipWaiting();
-          });
-          self.addEventListener("fetch", e => {
-            e.respondWith(caches.match(e.request).then(r => r || fetch(e.request)));
-          });
-        `;
-        const swBlob = new Blob([swCode], { type: "application/javascript" });
-        navigator.serviceWorker.register(URL.createObjectURL(swBlob)).catch(() => {});
+    const PARAMETERS = [
+      { key: "ampMode", type: "enum", hint: "Switch Amp Mode (e.g. Clean -> Crunch -> Lead 2)" },
+      { key: "gain", type: "0.0..10.0", hint: "Set Gain from 0.0 (baseline) to 10.0 (changed)" },
+      { key: "master", type: "0.0..10.0", hint: "Set Master from 0.0 (baseline) to 10.0 (changed)" },
+      { key: "treble", type: "0.0..10.0", hint: "Set Treble from 0.0 (baseline) to 10.0 (changed)" },
+      { key: "middle", type: "0.0..10.0", hint: "Set Middle from 0.0 (baseline) to 10.0 (changed)" },
+      { key: "bass", type: "0.0..10.0", hint: "Set Bass from 0.0 (baseline) to 10.0 (changed)" },
+      { key: "presence", type: "0.0..10.0", hint: "Set Presence from 0.0 (baseline) to 10.0 (changed)" },
+      { key: "compEnable", type: "boolean", hint: "Toggle Compressor OFF -> ON" },
+      { key: "compVal", type: "0.0..10.0", hint: "Set Compressor level from 0.0 to 10.0" },
+      { key: "modEnable", type: "boolean", hint: "Toggle Modulation OFF -> ON" },
+      { key: "modType", type: "enum", hint: "Change Modulation Type (e.g. to Chorus)" },
+      { key: "modSpeed", type: "0.0..10.0", hint: "Set Modulation Speed from 0.0 to 10.0" },
+      { key: "modDepth", type: "0.0..10.0", hint: "Set Modulation Depth from 0.0 to 10.0" },
+      { key: "modParam3", type: "0.0..10.0", hint: "Set Modulation Param 3 from 0.0 to 10.0" },
+      { key: "modParam4", type: "0.0..10.0", hint: "Set Modulation Param 4 from 0.0 to 10.0" },
+      { key: "delayEnable", type: "boolean", hint: "Toggle Delay OFF -> ON" },
+      { key: "delayType", type: "enum", hint: "Change Delay Type (e.g. to Digital)" },
+      { key: "delayTime", type: "0.0..10.0", hint: "Set Delay Time from 0.0 to 10.0" },
+      { key: "delayFeedback", type: "0.0..10.0", hint: "Set Delay Feedback from 0.0 to 10.0" },
+      { key: "delayLevel", type: "0.0..10.0", hint: "Set Delay Level from 0.0 to 10.0" },
+      { key: "reverbEnable", type: "boolean", hint: "Toggle Reverb OFF -> ON" },
+      { key: "reverbType", type: "enum", hint: "Change Reverb Type (e.g. to Hall)" },
+      { key: "reverbLevel", type: "0.0..10.0", hint: "Set Reverb Level from 0.0 to 10.0" },
+      { key: "spSimEnable", type: "boolean", hint: "Toggle Speaker Sim OFF -> ON" },
+      { key: "spSimType", type: "enum", hint: "Change Speaker Sim Type (e.g. to b42)" }
+    ];
+
+    function defaultStore() {
+      const records = {};
+      for (const p of PARAMETERS) {
+        records[p.key] = {
+          type: p.type,
+          baselineHex: null,
+          changedHex: null,
+          diffs: []
+        };
       }
-    })();
+      return {
+        updatedAt: new Date().toISOString(),
+        checksumOffset: null,
+        records
+      };
+    }
 
-    // Application state
-    const state = {
+    function loadStore() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return defaultStore();
+        const parsed = JSON.parse(raw);
+        const base = defaultStore();
+        base.checksumOffset = parsed.checksumOffset ?? null;
+        for (const p of PARAMETERS) {
+          if (parsed.records?.[p.key]) {
+            base.records[p.key] = { ...base.records[p.key], ...parsed.records[p.key] };
+          }
+        }
+        return base;
+      } catch {
+        return defaultStore();
+      }
+    }
+
+    const store = loadStore();
+    const runtime = {
       midiAccess: null,
-      selectedInputId: null,
-      armedSlot: null, // "A" | "B" | null
-      dumpA: null,     // Uint8Array | null
-      dumpB: null      // Uint8Array | null
+      currentParamIdx: 0,
+      armedTarget: null // "baseline" | "changed" | null
     };
-
-    const BYTES_PER_ROW = 8;
 
     const els = {
       midiStatus: document.getElementById("midiStatus"),
       connectMidiBtn: document.getElementById("connectMidiBtn"),
-      clearAllBtn: document.getElementById("clearAllBtn"),
       midiInputSelect: document.getElementById("midiInputSelect"),
-      armABtn: document.getElementById("armABtn"),
-      armBBtn: document.getElementById("armBBtn"),
-      fileA: document.getElementById("fileA"),
-      fileB: document.getElementById("fileB"),
-      metaA: document.getElementById("metaA"),
-      metaB: document.getElementById("metaB"),
-      diffSummary: document.getElementById("diffSummary"),
-      onlyDiffRowsCheckbox: document.getElementById("onlyDiffRowsCheckbox"),
-      inspector: document.getElementById("inspector"),
-      diffContainer: document.getElementById("diffContainer")
+      checksumOffsetInput: document.getElementById("checksumOffsetInput"),
+      resetStorageBtn: document.getElementById("resetStorageBtn"),
+      paramSelect: document.getElementById("paramSelect"),
+      prevParamBtn: document.getElementById("prevParamBtn"),
+      nextParamBtn: document.getElementById("nextParamBtn"),
+      progressLabel: document.getElementById("progressLabel"),
+      guideBanner: document.getElementById("guideBanner"),
+      armBaseBtn: document.getElementById("armBaseBtn"),
+      armChgBtn: document.getElementById("armChgBtn"),
+      baseMeta: document.getElementById("baseMeta"),
+      chgMeta: document.getElementById("chgMeta"),
+      baseNote: document.getElementById("baseNote"),
+      chgNote: document.getElementById("chgNote"),
+      currentDiffs: document.getElementById("currentDiffs"),
+      mapTableBody: document.getElementById("mapTableBody"),
+      copyJsonBtn: document.getElementById("copyJsonBtn"),
+      downloadJsonBtn: document.getElementById("downloadJsonBtn"),
+      exportFeedback: document.getElementById("exportFeedback"),
+      exportArea: document.getElementById("exportArea")
     };
 
-    function toHex(byte) {
-      return byte.toString(16).padStart(2, "0").toUpperCase();
+    const hex2 = (n) => n.toString(16).padStart(2, "0").toUpperCase();
+    const ascii1 = (n) => (n >= 32 && n <= 126 ? String.fromCharCode(n) : ".");
+    const bytesToHexList = (u8) => Array.from(u8, hex2);
+    const hexListToBytes = (arr) => Uint8Array.from(arr, (h) => parseInt(h, 16));
+
+    function saveStore() {
+      store.updatedAt = new Date().toISOString();
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
     }
 
-    function updateStatus(text, isReady = false) {
-      els.midiStatus.textContent = text;
-      els.midiStatus.classList.toggle("ready", isReady);
-    }
-
-    function setArmedSlot(slot) {
-      state.armedSlot = state.armedSlot === slot ? null : slot;
-      els.armABtn.classList.toggle("armed", state.armedSlot === "A");
-      els.armBBtn.classList.toggle("armed", state.armedSlot === "B");
-      els.armABtn.textContent = state.armedSlot === "A" ? "Listening for A..." : "Capture Dump A";
-      els.armBBtn.textContent = state.armedSlot === "B" ? "Listening for B..." : "Capture Dump B";
-    }
-
-    function populateMidiInputs() {
-      const inputs = Array.from(state.midiAccess.inputs.values());
-      const previousId = state.selectedInputId;
-      els.midiInputSelect.innerHTML = "";
-
-      if (inputs.length === 0) {
-        els.midiInputSelect.innerHTML = `<option value="">No MIDI inputs detected</option>`;
-        els.midiInputSelect.disabled = true;
-        els.armABtn.disabled = true;
-        els.armBBtn.disabled = true;
-        return;
-      }
-
-      inputs.forEach((input) => {
-        const opt = document.createElement("option");
-        opt.value = input.id;
-        opt.textContent = `${input.name || "Unknown MIDI Device"} (${input.manufacturer || "Generic"})`;
-        els.midiInputSelect.appendChild(opt);
-      });
-
-      els.midiInputSelect.disabled = false;
-      els.armABtn.disabled = false;
-      els.armBBtn.disabled = false;
-
-      if (inputs.some((i) => i.id === previousId)) {
-        els.midiInputSelect.value = previousId;
-      } else {
-        els.midiInputSelect.value = inputs[0].id;
-      }
-      bindSelectedInput();
-    }
-
-    function bindSelectedInput() {
-      if (!state.midiAccess) return;
-      for (const input of state.midiAccess.inputs.values()) {
-        input.onmidimessage = null;
-      }
-
-      state.selectedInputId = els.midiInputSelect.value;
-      const activeInput = state.midiAccess.inputs.get(state.selectedInputId);
-      if (!activeInput) return;
-
-      activeInput.onmidimessage = (event) => {
-        const data = event.data;
-        if (!data || data.length === 0) return;
-
-        // Ignore active sensing (0xFE) and timing clock (0xF8)
-        if (data[0] === 0xfe || data[0] === 0xf8) return;
-
-        // Capture complete SysEx message (F0 ... F7) when armed
-        if (state.armedSlot && data[0] === 0xf0) {
-          const copy = new Uint8Array(data);
-          if (state.armedSlot === "A") {
-            state.dumpA = copy;
-          } else if (state.armedSlot === "B") {
-            state.dumpB = copy;
-          }
-          setArmedSlot(null);
-          render();
+    function computeDiffs(baseHexArr, chgHexArr) {
+      if (!Array.isArray(baseHexArr) || !Array.isArray(chgHexArr)) return [];
+      const a = hexListToBytes(baseHexArr);
+      const b = hexListToBytes(chgHexArr);
+      const maxLen = Math.max(a.length, b.length);
+      const diffs = [];
+      for (let i = 0; i < maxLen; i++) {
+        const va = i < a.length ? a[i] : null;
+        const vb = i < b.length ? b[i] : null;
+        if (va !== vb) {
+          diffs.push({
+            offset: i,
+            offsetHex: `0x${i.toString(16).padStart(4, "0").toUpperCase()}`,
+            fromHex: va === null ? null : hex2(va),
+            toHex: vb === null ? null : hex2(vb),
+            fromDec: va,
+            toDec: vb,
+            fromAscii: va === null ? null : ascii1(va),
+            toAscii: vb === null ? null : ascii1(vb),
+            isChecksum: store.checksumOffset !== null && i === store.checksumOffset
+          });
         }
-      };
-    }
-
-    async function initWebMidi() {
-      if (!navigator.requestMIDIAccess) {
-        updateStatus("Web MIDI Not Supported");
-        return;
       }
-      try {
-        state.midiAccess = await navigator.requestMIDIAccess({ sysex: true });
-        updateStatus("SysEx MIDI Ready", true);
-        state.midiAccess.onstatechange = populateMidiInputs;
-        populateMidiInputs();
-      } catch (err) {
-        updateStatus("SysEx Permission Denied / Error");
-        console.error(err);
+      return diffs;
+    }
+
+    function recomputeAllDiffs() {
+      for (const p of PARAMETERS) {
+        const rec = store.records[p.key];
+        rec.diffs = computeDiffs(rec.baselineHex, rec.changedHex);
       }
+      saveStore();
     }
 
-    function loadSyxFile(fileInput, slot) {
-      const file = fileInput.files?.[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        const bytes = new Uint8Array(reader.result);
-        if (slot === "A") state.dumpA = bytes;
-        if (slot === "B") state.dumpB = bytes;
-        render();
-      };
-      reader.readAsArrayBuffer(file);
+    function setArmed(target) {
+      runtime.armedTarget = runtime.armedTarget === target ? null : target;
+      els.armBaseBtn.classList.toggle("armed", runtime.armedTarget === "baseline");
+      els.armChgBtn.classList.toggle("armed", runtime.armedTarget === "changed");
+      els.armBaseBtn.textContent = runtime.armedTarget === "baseline" ? "Listening Baseline..." : "Arm Baseline Capture";
+      els.armChgBtn.textContent = runtime.armedTarget === "changed" ? "Listening Changed..." : "Arm Changed Capture";
     }
 
-    function inspectByte(index) {
-      const a = state.dumpA?.[index];
-      const b = state.dumpB?.[index];
-      const offsetHex = `0x${index.toString(16).padStart(4, "0").toUpperCase()}`;
-
-      const fmt = (val) =>
-        val === undefined
-          ? "—"
-          : `0x${toHex(val)} (dec: ${val}, bin: ${val.toString(2).padStart(8, "0")})`;
-
-      els.inspector.textContent = `Offset ${index} (${offsetHex}) | Dump A: ${fmt(a)} | Dump B: ${fmt(b)}`;
+    function populateParamSelect() {
+      els.paramSelect.innerHTML = PARAMETERS.map((p, idx) => {
+        const rec = store.records[p.key];
+        const doneMark = rec.diffs.length > 0 ? "✓ " : "";
+        return `<option value="${idx}">${doneMark}${p.key} (${p.type})</option>`;
+      }).join("");
+      els.paramSelect.value = String(runtime.currentParamIdx);
     }
 
     function render() {
-      const a = state.dumpA;
-      const b = state.dumpB;
+      populateParamSelect();
+      const param = PARAMETERS[runtime.currentParamIdx];
+      const rec = store.records[param.key];
+      const mappedCount = PARAMETERS.filter((p) => store.records[p.key].diffs.length > 0).length;
 
-      els.metaA.textContent = a ? `${a.length} bytes` : "0 bytes";
-      els.metaB.textContent = b ? `${b.length} bytes` : "0 bytes";
+      els.checksumOffsetInput.value = store.checksumOffset ?? "";
+      els.progressLabel.textContent = `${runtime.currentParamIdx + 1}/${PARAMETERS.length} | Mapped: ${mappedCount}/${PARAMETERS.length}`;
 
-      if (!a && !b) {
-        els.diffSummary.textContent = "Waiting for Dump A and Dump B...";
-        els.diffContainer.innerHTML = "";
-        return;
-      }
-
-      const lenA = a ? a.length : 0;
-      const lenB = b ? b.length : 0;
-      const maxLen = Math.max(lenA, lenB);
-
-      let changedCount = 0;
-      let lengthDiffCount = 0;
-
-      for (let i = 0; i < maxLen; i++) {
-        if (i >= lenA || i >= lenB) {
-          lengthDiffCount++;
-        } else if (a[i] !== b[i]) {
-          changedCount++;
-        }
-      }
-
-      if (a && b) {
-        els.diffSummary.textContent =
-          `Max Length: ${maxLen} bytes | Changed Bytes: ${changedCount} | Length Mismatch: ${lengthDiffCount} bytes`;
-      } else {
-        els.diffSummary.textContent =
-          `Captured ${a ? "Dump A" : "Dump B"} (${maxLen} bytes). Capture or load the second dump to compare.`;
-      }
-
-      const onlyDiffs = els.onlyDiffRowsCheckbox.checked;
-      const fragment = document.createDocumentFragment();
-
-      const headerRow = document.createElement("div");
-      headerRow.className = "row header-row";
-      headerRow.innerHTML = `
-        <div>Offset</div>
-        <div>Dump A (Hex)</div>
-        <div class="col-b">Dump B (Hex)</div>
+      els.guideBanner.innerHTML = `
+        <div><strong>Target:</strong> <span class="mono">${param.key}</span> <span class="pill">${param.type}</span></div>
+        <div style="margin-top:0.25rem;">${param.hint}</div>
       `;
-      fragment.appendChild(headerRow);
 
-      for (let rowStart = 0; rowStart < maxLen; rowStart += BYTES_PER_ROW) {
-        let rowHasDiff = false;
-        const groupA = document.createElement("div");
-        groupA.className = "byte-group";
-        const groupB = document.createElement("div");
-        groupB.className = "byte-group col-b";
+      els.baseMeta.textContent = rec.baselineHex ? `${rec.baselineHex.length}B` : "empty";
+      els.chgMeta.textContent = rec.changedHex ? `${rec.changedHex.length}B` : "empty";
+      els.baseNote.textContent = rec.baselineHex ? "Captured" : "Not captured yet";
+      els.chgNote.textContent = rec.changedHex ? "Captured" : "Not captured yet";
 
-        for (let offset = 0; offset < BYTES_PER_ROW; offset++) {
-          const idx = rowStart + offset;
-          if (idx >= maxLen) break;
-
-          const valA = a && idx < a.length ? a[idx] : undefined;
-          const valB = b && idx < b.length ? b[idx] : undefined;
-
-          let status = "same";
-          if (a && b) {
-            if (valA === undefined || valB === undefined) {
-              status = "length-diff";
-              rowHasDiff = true;
-            } else if (valA !== valB) {
-              status = "changed";
-              rowHasDiff = true;
-            }
-          }
-
-          const spanA = document.createElement("span");
-          spanA.className = `byte ${valA === undefined ? "empty" : status}`;
-          spanA.textContent = valA === undefined ? "--" : toHex(valA);
-          spanA.addEventListener("click", () => inspectByte(idx));
-          spanA.addEventListener("mouseenter", () => inspectByte(idx));
-          groupA.appendChild(spanA);
-
-          const spanB = document.createElement("span");
-          spanB.className = `byte ${valB === undefined ? "empty" : status}`;
-          spanB.textContent = valB === undefined ? "--" : toHex(valB);
-          spanB.addEventListener("click", () => inspectByte(idx));
-          spanB.addEventListener("mouseenter", () => inspectByte(idx));
-          groupB.appendChild(spanB);
-        }
-
-        if (onlyDiffs && a && b && !rowHasDiff) continue;
-
-        const row = document.createElement("div");
-        row.className = "row";
-
-        const offsetCell = document.createElement("div");
-        offsetCell.className = "offset";
-        offsetCell.textContent = rowStart.toString(16).padStart(4, "0").toUpperCase();
-
-        row.appendChild(offsetCell);
-        row.appendChild(groupA);
-        row.appendChild(groupB);
-        fragment.appendChild(row);
+      if (!rec.baselineHex || !rec.changedHex) {
+        els.currentDiffs.innerHTML = `<span class="muted">Capture both Baseline and Changed dumps for <strong>${param.key}</strong>.</span>`;
+      } else if (rec.diffs.length === 0) {
+        els.currentDiffs.innerHTML = `<span class="muted">No byte differences found between Baseline and Changed dumps.</span>`;
+      } else {
+        els.currentDiffs.innerHTML = rec.diffs
+          .map(
+            (d) => `<span class="diff-chip ${d.isChecksum ? "checksum" : ""}">
+              ${d.offset} (${d.offsetHex}): ${d.fromHex ?? "--"} → ${d.toHex ?? "--"}
+              ['${d.fromAscii ?? ""}' → '${d.toAscii ?? ""}']${d.isChecksum ? " [CHK]" : ""}
+            </span>`
+          )
+          .join("");
       }
 
-      els.diffContainer.innerHTML = "";
-      els.diffContainer.appendChild(fragment);
+      els.mapTableBody.innerHTML = PARAMETERS.map((p, idx) => {
+        const r = store.records[p.key];
+        const status = r.diffs.length > 0 ? "Captured" : r.baselineHex || r.changedHex ? "Partial" : "Pending";
+        const offsets = r.diffs.map((d) => `${d.offset}${d.isChecksum ? "(chk)" : ""}`).join(", ") || "—";
+        const transitions = r.diffs
+          .map((d) => `${d.offset}: ${d.fromHex}→${d.toHex} ('${d.fromAscii}'→'${d.toAscii}')`)
+          .join(" | ") || "—";
+        return `
+          <tr>
+            <td class="mono"><strong>${p.key}</strong></td>
+            <td>${status}</td>
+            <td class="mono">${offsets}</td>
+            <td class="mono">${transitions}</td>
+            <td>
+              <button data-jump="${idx}">Select</button>
+              <button data-clear="${p.key}">Clear</button>
+            </td>
+          </tr>`;
+      }).join("");
+
+      els.exportArea.value = JSON.stringify(store, null, 2);
     }
 
-    // Event bindings
-    els.connectMidiBtn.addEventListener("click", initWebMidi);
-    els.midiInputSelect.addEventListener("change", bindSelectedInput);
-    els.armABtn.addEventListener("click", () => setArmedSlot("A"));
-    els.armBBtn.addEventListener("click", () => setArmedSlot("B"));
-    els.fileA.addEventListener("change", () => loadSyxFile(els.fileA, "A"));
-    els.fileB.addEventListener("change", () => loadSyxFile(els.fileB, "B"));
-    els.onlyDiffRowsCheckbox.addEventListener("change", render);
-    els.clearAllBtn.addEventListener("click", () => {
-      state.dumpA = null;
-      state.dumpB = null;
-      els.fileA.value = "";
-      els.fileB.value = "";
-      setArmedSlot(null);
+    function bindMidiInput() {
+      if (!runtime.midiAccess) return;
+      for (const inp of runtime.midiAccess.inputs.values()) inp.onmidimessage = null;
+      const inp = runtime.midiAccess.inputs.get(els.midiInputSelect.value);
+      if (!inp) return;
+
+      inp.onmidimessage = (event) => {
+        const data = event.data;
+        if (!data || data[0] !== 0xf0 || !runtime.armedTarget) return;
+
+        const param = PARAMETERS[runtime.currentParamIdx];
+        const rec = store.records[param.key];
+        const hexArr = bytesToHexList(new Uint8Array(data));
+
+        if (runtime.armedTarget === "baseline") {
+          rec.baselineHex = hexArr;
+        } else if (runtime.armedTarget === "changed") {
+          rec.changedHex = hexArr;
+        }
+        rec.diffs = computeDiffs(rec.baselineHex, rec.changedHex);
+        saveStore();
+        setArmed(null);
+        render();
+      };
+    }
+
+    async function initMidi() {
+      if (!navigator.requestMIDIAccess) {
+        els.midiStatus.textContent = "Web MIDI Not Supported";
+        return;
+      }
+      try {
+        runtime.midiAccess = await navigator.requestMIDIAccess({ sysex: true });
+        els.midiStatus.textContent = "SysEx MIDI Ready";
+        els.midiStatus.classList.add("ready");
+
+        const refreshInputs = () => {
+          const list = Array.from(runtime.midiAccess.inputs.values());
+          els.midiInputSelect.innerHTML = list.length
+            ? list.map((i) => `<option value="${i.id}">${i.name || "MIDI Input"}</option>`).join("")
+            : `<option value="">No MIDI inputs</option>`;
+          els.midiInputSelect.disabled = list.length === 0;
+          els.armBaseBtn.disabled = list.length === 0;
+          els.armChgBtn.disabled = list.length === 0;
+          bindMidiInput();
+        };
+
+        runtime.midiAccess.onstatechange = refreshInputs;
+        refreshInputs();
+      } catch (err) {
+        els.midiStatus.textContent = `${err.name}: ${err.message}`;
+      }
+    }
+
+    els.connectMidiBtn.addEventListener("click", initMidi);
+    els.midiInputSelect.addEventListener("change", bindMidiInput);
+    els.armBaseBtn.addEventListener("click", () => setArmed("baseline"));
+    els.armChgBtn.addEventListener("click", () => setArmed("changed"));
+
+    els.paramSelect.addEventListener("change", () => {
+      runtime.currentParamIdx = Number(els.paramSelect.value);
+      setArmed(null);
       render();
     });
+
+    els.prevParamBtn.addEventListener("click", () => {
+      runtime.currentParamIdx = (runtime.currentParamIdx - 1 + PARAMETERS.length) % PARAMETERS.length;
+      setArmed(null);
+      render();
+    });
+
+    els.nextParamBtn.addEventListener("click", () => {
+      runtime.currentParamIdx = (runtime.currentParamIdx + 1) % PARAMETERS.length;
+      setArmed(null);
+      render();
+    });
+
+    els.checksumOffsetInput.addEventListener("change", () => {
+      const val = els.checksumOffsetInput.value.trim();
+      store.checksumOffset = val === "" ? null : Number(val);
+      recomputeAllDiffs();
+      render();
+    });
+
+    els.mapTableBody.addEventListener("click", (e) => {
+      const jumpIdx = e.target.getAttribute("data-jump");
+      const clearKey = e.target.getAttribute("data-clear");
+      if (jumpIdx !== null) {
+        runtime.currentParamIdx = Number(jumpIdx);
+        setArmed(null);
+        render();
+      } else if (clearKey) {
+        store.records[clearKey] = {
+          type: store.records[clearKey].type,
+          baselineHex: null,
+          changedHex: null,
+          diffs: []
+        };
+        saveStore();
+        render();
+      }
+    });
+
+    els.copyJsonBtn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(els.exportArea.value);
+        els.exportFeedback.textContent = "Copied JSON to clipboard.";
+      } catch {
+        els.exportArea.select();
+        document.execCommand("copy");
+        els.exportFeedback.textContent = "Selected JSON for copy.";
+      }
+    });
+
+    els.downloadJsonBtn.addEventListener("click", () => {
+      const blob = new Blob([els.exportArea.value], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "dg60fx-sysex-offsets.json";
+      a.click();
+      URL.revokeObjectURL(url);
+      els.exportFeedback.textContent = "Downloaded dg60fx-sysex-offsets.json.";
+    });
+
+    els.resetStorageBtn.addEventListener("click", () => {
+      const fresh = defaultStore();
+      store.updatedAt = fresh.updatedAt;
+      store.checksumOffset = fresh.checksumOffset;
+      store.records = fresh.records;
+      saveStore();
+      setArmed(null);
+      render();
+      els.exportFeedback.textContent = "Cleared saved localStorage map.";
+    });
+
+    render();
   </script>
 </body>
 </html>
