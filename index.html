@@ -95,7 +95,7 @@
       padding: 0.75rem;
     }
 
-    button, select, input[type="number"] {
+    button, select, input[type="number"], label.file-btn {
       font: inherit;
       font-size: 0.84rem;
       padding: 0.45rem 0.7rem;
@@ -105,7 +105,7 @@
       color: var(--text);
     }
 
-    button { cursor: pointer; }
+    button, label.file-btn { cursor: pointer; }
     button:disabled { opacity: 0.45; cursor: not-allowed; }
     button.primary {
       background: var(--accent-dark);
@@ -118,6 +118,8 @@
       color: #fff;
       font-weight: 600;
     }
+
+    label.file-btn input { display: none; }
 
     .mono { font-family: var(--mono); }
     .muted { color: var(--muted); font-size: 0.82rem; }
@@ -185,13 +187,33 @@
       </h1>
       <div class="row" style="margin-top:0.65rem;">
         <button id="connectMidiBtn" class="primary">Enable Web MIDI (SysEx)</button>
-        <select id="midiInputSelect" disabled><option value="">-- Select MIDI Input --</option></select>
-        <label class="muted">Checksum Offset (optional):
+        <select id="midiInputSelect" disabled><option value="">-- MIDI Input --</option></select>
+        <select id="midiOutputSelect" disabled><option value="">-- MIDI Output --</option></select>
+        <label class="muted">Checksum Offset:
           <input id="checksumOffsetInput" type="number" min="0" max="4096" placeholder="e.g. 146" style="width:92px;" />
         </label>
         <button id="resetStorageBtn">Reset Saved Map</button>
       </div>
     </header>
+
+    <section class="panel">
+      <h2>Send Single Patch Test (Scratch Slot)</h2>
+      <div class="row">
+        <select id="sendSourceSelect">
+          <option value="baseline">Current Param: Baseline Dump</option>
+          <option value="changed">Current Param: Changed Dump</option>
+          <option value="custom">Loaded .syx File</option>
+        </select>
+        <label class="file-btn">Load Test .syx
+          <input type="file" id="sendFileInput" accept=".syx,.bin,application/octet-stream" />
+        </label>
+        <button id="sendSysexBtn" class="primary" disabled>Send Selected Dump</button>
+        <span id="sendPayloadMeta" class="muted mono">No dump selected</span>
+      </div>
+      <div id="sendFeedback" class="muted mono" style="margin-top:0.5rem;">
+        Select a MIDI output and a valid F0 ... F7 SysEx dump to test write behavior.
+      </div>
+    </section>
 
     <section class="panel">
       <h2>Guided Step-by-Step Capture</h2>
@@ -328,15 +350,22 @@
     const runtime = {
       midiAccess: null,
       currentParamIdx: 0,
-      armedTarget: null // "baseline" | "changed" | null
+      armedTarget: null, // "baseline" | "changed" | null
+      customSendHex: null
     };
 
     const els = {
       midiStatus: document.getElementById("midiStatus"),
       connectMidiBtn: document.getElementById("connectMidiBtn"),
       midiInputSelect: document.getElementById("midiInputSelect"),
+      midiOutputSelect: document.getElementById("midiOutputSelect"),
       checksumOffsetInput: document.getElementById("checksumOffsetInput"),
       resetStorageBtn: document.getElementById("resetStorageBtn"),
+      sendSourceSelect: document.getElementById("sendSourceSelect"),
+      sendFileInput: document.getElementById("sendFileInput"),
+      sendSysexBtn: document.getElementById("sendSysexBtn"),
+      sendPayloadMeta: document.getElementById("sendPayloadMeta"),
+      sendFeedback: document.getElementById("sendFeedback"),
       paramSelect: document.getElementById("paramSelect"),
       prevParamBtn: document.getElementById("prevParamBtn"),
       nextParamBtn: document.getElementById("nextParamBtn"),
@@ -364,6 +393,45 @@
     function saveStore() {
       store.updatedAt = new Date().toISOString();
       localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+    }
+
+    function getSelectedSendBytes() {
+      const param = PARAMETERS[runtime.currentParamIdx];
+      const rec = store.records[param.key];
+      const mode = els.sendSourceSelect.value;
+      if (mode === "baseline" && rec.baselineHex) return hexListToBytes(rec.baselineHex);
+      if (mode === "changed" && rec.changedHex) return hexListToBytes(rec.changedHex);
+      if (mode === "custom" && runtime.customSendHex) return hexListToBytes(runtime.customSendHex);
+      return null;
+    }
+
+    function updateSendControls() {
+      const bytes = getSelectedSendBytes();
+      const hasOutput = Boolean(runtime.midiAccess && els.midiOutputSelect.value);
+      if (!bytes) {
+        els.sendPayloadMeta.textContent = "No dump in selected source";
+        els.sendSysexBtn.disabled = true;
+        return;
+      }
+      const framed = bytes.length >= 2 && bytes[0] === 0xf0 && bytes[bytes.length - 1] === 0xf7;
+      els.sendPayloadMeta.textContent = `${bytes.length}B (${framed ? "F0..F7 OK" : "Missing F0/F7"})`;
+      els.sendSysexBtn.disabled = !hasOutput || !framed;
+    }
+
+    function sendSelectedSysEx() {
+      const output = runtime.midiAccess?.outputs.get(els.midiOutputSelect.value);
+      const bytes = getSelectedSendBytes();
+      if (!output || !bytes) return;
+      if (bytes[0] !== 0xf0 || bytes[bytes.length - 1] !== 0xf7) {
+        els.sendFeedback.textContent = "Error: Payload must start with 0xF0 and end with 0xF7.";
+        return;
+      }
+      try {
+        output.send(bytes);
+        els.sendFeedback.textContent = `Sent ${bytes.length} bytes to "${output.name || "MIDI Output"}" at ${new Date().toLocaleTimeString()}.`;
+      } catch (err) {
+        els.sendFeedback.textContent = `Send failed: ${err.name}: ${err.message}`;
+      }
     }
 
     function computeDiffs(baseHexArr, chgHexArr) {
@@ -472,6 +540,7 @@
       }).join("");
 
       els.exportArea.value = JSON.stringify(store, null, 2);
+      updateSendControls();
     }
 
     function bindMidiInput() {
@@ -510,19 +579,28 @@
         els.midiStatus.textContent = "SysEx MIDI Ready";
         els.midiStatus.classList.add("ready");
 
-        const refreshInputs = () => {
-          const list = Array.from(runtime.midiAccess.inputs.values());
-          els.midiInputSelect.innerHTML = list.length
-            ? list.map((i) => `<option value="${i.id}">${i.name || "MIDI Input"}</option>`).join("")
+        const refreshPorts = () => {
+          const inputs = Array.from(runtime.midiAccess.inputs.values());
+          const outputs = Array.from(runtime.midiAccess.outputs.values());
+
+          els.midiInputSelect.innerHTML = inputs.length
+            ? inputs.map((i) => `<option value="${i.id}">IN: ${i.name || "MIDI Input"}</option>`).join("")
             : `<option value="">No MIDI inputs</option>`;
-          els.midiInputSelect.disabled = list.length === 0;
-          els.armBaseBtn.disabled = list.length === 0;
-          els.armChgBtn.disabled = list.length === 0;
+          els.midiInputSelect.disabled = inputs.length === 0;
+          els.armBaseBtn.disabled = inputs.length === 0;
+          els.armChgBtn.disabled = inputs.length === 0;
+
+          els.midiOutputSelect.innerHTML = outputs.length
+            ? outputs.map((o) => `<option value="${o.id}">OUT: ${o.name || "MIDI Output"}</option>`).join("")
+            : `<option value="">No MIDI outputs</option>`;
+          els.midiOutputSelect.disabled = outputs.length === 0;
+
           bindMidiInput();
+          updateSendControls();
         };
 
-        runtime.midiAccess.onstatechange = refreshInputs;
-        refreshInputs();
+        runtime.midiAccess.onstatechange = refreshPorts;
+        refreshPorts();
       } catch (err) {
         els.midiStatus.textContent = `${err.name}: ${err.message}`;
       }
@@ -530,6 +608,22 @@
 
     els.connectMidiBtn.addEventListener("click", initMidi);
     els.midiInputSelect.addEventListener("change", bindMidiInput);
+    els.midiOutputSelect.addEventListener("change", updateSendControls);
+    els.sendSourceSelect.addEventListener("change", updateSendControls);
+    els.sendSysexBtn.addEventListener("click", sendSelectedSysEx);
+
+    els.sendFileInput.addEventListener("change", () => {
+      const file = els.sendFileInput.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        runtime.customSendHex = bytesToHexList(new Uint8Array(reader.result));
+        els.sendSourceSelect.value = "custom";
+        updateSendControls();
+      };
+      reader.readAsArrayBuffer(file);
+    });
+
     els.armBaseBtn.addEventListener("click", () => setArmed("baseline"));
     els.armChgBtn.addEventListener("click", () => setArmed("changed"));
 
