@@ -1,0 +1,624 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>SysEx Bulk Diff</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-alt: #0b1120;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-dark: #0284c7;
+      --diff-bg: rgba(245, 158, 11, 0.22);
+      --diff-border: #f59e0b;
+      --diff-text: #fde68a;
+      --len-bg: rgba(239, 68, 68, 0.22);
+      --len-border: #ef4444;
+      --len-text: #fecaca;
+      --ok: #22c55e;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.4;
+      padding: 1rem;
+    }
+
+    header, .panel {
+      max-width: 1100px;
+      margin: 0 auto 1rem auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1rem;
+    }
+
+    h1 {
+      margin: 0 0 0.35rem 0;
+      font-size: 1.25rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+
+    .status-pill {
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 0.25rem 0.6rem;
+      border-radius: 999px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+
+    .status-pill.ready {
+      border-color: var(--ok);
+      color: #86efac;
+    }
+
+    .controls-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 0.75rem;
+      margin-top: 0.75rem;
+    }
+
+    .control-box {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.75rem;
+    }
+
+    .control-box h2 {
+      margin: 0 0 0.5rem 0;
+      font-size: 0.92rem;
+      color: var(--accent);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .meta {
+      font-size: 0.8rem;
+      color: var(--muted);
+      font-family: var(--mono);
+    }
+
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-top: 0.5rem;
+    }
+
+    button, select, label.file-btn {
+      font: inherit;
+      font-size: 0.85rem;
+      padding: 0.45rem 0.75rem;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: #1e293b;
+      color: var(--text);
+      cursor: pointer;
+    }
+
+    select {
+      width: 100%;
+      margin-top: 0.35rem;
+    }
+
+    button.primary {
+      background: var(--accent-dark);
+      border-color: var(--accent);
+      font-weight: 600;
+    }
+
+    button.armed {
+      background: #b45309;
+      border-color: #f59e0b;
+      color: #fff;
+      font-weight: 600;
+    }
+
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    label.file-btn input {
+      display: none;
+    }
+
+    .summary-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.85rem;
+      color: var(--muted);
+      padding-bottom: 0.75rem;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 0.75rem;
+    }
+
+    .inspector {
+      font-family: var(--mono);
+      font-size: 0.82rem;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 0.55rem 0.75rem;
+      margin-bottom: 0.75rem;
+      min-height: 2.3rem;
+      color: var(--accent);
+    }
+
+    .diff-container {
+      overflow-x: auto;
+      font-family: var(--mono);
+      font-size: 0.82rem;
+    }
+
+    .row {
+      display: grid;
+      grid-template-columns: 72px 1fr 1fr;
+      gap: 0.75rem;
+      padding: 0.35rem 0.25rem;
+      border-bottom: 1px solid rgba(51, 65, 85, 0.55);
+      align-items: start;
+    }
+
+    .row.header-row {
+      font-weight: 700;
+      color: var(--muted);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      background: var(--surface);
+    }
+
+    .offset {
+      color: var(--muted);
+      user-select: none;
+    }
+
+    .byte-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+
+    .byte {
+      display: inline-block;
+      min-width: 1.65rem;
+      text-align: center;
+      padding: 1px 3px;
+      border-radius: 4px;
+      border: 1px solid transparent;
+      cursor: pointer;
+    }
+
+    .byte:hover {
+      border-color: var(--accent);
+    }
+
+    .byte.changed {
+      background: var(--diff-bg);
+      border-color: var(--diff-border);
+      color: var(--diff-text);
+      font-weight: 700;
+    }
+
+    .byte.length-diff {
+      background: var(--len-bg);
+      border-color: var(--len-border);
+      color: var(--len-text);
+      font-weight: 700;
+    }
+
+    .byte.empty {
+      color: #475569;
+    }
+
+    @media (max-width: 720px) {
+      .row {
+        grid-template-columns: 58px 1fr;
+      }
+      .row .col-b {
+        grid-column: 2;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>
+      <span>SysEx Bulk Hex Diff</span>
+      <span id="midiStatus" class="status-pill">MIDI Not Initialized</span>
+    </h1>
+    <div class="btn-row">
+      <button id="connectMidiBtn" class="primary">Enable Web MIDI (SysEx)</button>
+      <button id="clearAllBtn">Clear Both Dumps</button>
+    </div>
+
+    <div class="controls-grid">
+      <div class="control-box">
+        <h2>MIDI Input</h2>
+        <select id="midiInputSelect" disabled>
+          <option value="">-- Connect MIDI first --</option>
+        </select>
+        <div class="meta" style="margin-top:0.4rem;">
+          Arm A or B, then trigger a bulk dump on your hardware.
+        </div>
+      </div>
+
+      <div class="control-box">
+        <h2>
+          <span>Dump A</span>
+          <span id="metaA" class="meta">0 bytes</span>
+        </h2>
+        <div class="btn-row">
+          <button id="armABtn" disabled>Capture Dump A</button>
+          <label class="file-btn">Load .syx
+            <input type="file" id="fileA" accept=".syx,.bin,application/octet-stream" />
+          </label>
+        </div>
+      </div>
+
+      <div class="control-box">
+        <h2>
+          <span>Dump B</span>
+          <span id="metaB" class="meta">0 bytes</span>
+        </h2>
+        <div class="btn-row">
+          <button id="armBBtn" disabled>Capture Dump B</button>
+          <label class="file-btn">Load .syx
+            <input type="file" id="fileB" accept=".syx,.bin,application/octet-stream" />
+          </label>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="panel">
+    <div class="summary-bar">
+      <span id="diffSummary">Waiting for Dump A and Dump B...</span>
+      <label style="display:flex;align-items:center;gap:0.4rem;cursor:pointer;">
+        <input type="checkbox" id="onlyDiffRowsCheckbox" />
+        Show only rows with differences
+      </label>
+    </div>
+
+    <div id="inspector" class="inspector">
+      Tap or hover any byte to inspect offset, hex, decimal, and 7-bit binary values.
+    </div>
+
+    <div id="diffContainer" class="diff-container"></div>
+  </main>
+
+  <script>
+    // Minimal inline PWA manifest + Service Worker registration for offline caching
+    (function setupOfflinePWA() {
+      const manifest = {
+        name: "SysEx Bulk Hex Diff",
+        short_name: "SysEx Diff",
+        start_url: ".",
+        display: "standalone",
+        background_color: "#0f172a",
+        theme_color: "#0f172a"
+      };
+      const manifestBlob = new Blob([JSON.stringify(manifest)], { type: "application/manifest+json" });
+      const link = document.createElement("link");
+      link.rel = "manifest";
+      link.href = URL.createObjectURL(manifestBlob);
+      document.head.appendChild(link);
+
+      if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+        const swCode = `
+          const CACHE = "sysex-diff-v1";
+          self.addEventListener("install", e => {
+            e.waitUntil(caches.open(CACHE).then(c => c.addAll(["./"])));
+            self.skipWaiting();
+          });
+          self.addEventListener("fetch", e => {
+            e.respondWith(caches.match(e.request).then(r => r || fetch(e.request)));
+          });
+        `;
+        const swBlob = new Blob([swCode], { type: "application/javascript" });
+        navigator.serviceWorker.register(URL.createObjectURL(swBlob)).catch(() => {});
+      }
+    })();
+
+    // Application state
+    const state = {
+      midiAccess: null,
+      selectedInputId: null,
+      armedSlot: null, // "A" | "B" | null
+      dumpA: null,     // Uint8Array | null
+      dumpB: null      // Uint8Array | null
+    };
+
+    const BYTES_PER_ROW = 8;
+
+    const els = {
+      midiStatus: document.getElementById("midiStatus"),
+      connectMidiBtn: document.getElementById("connectMidiBtn"),
+      clearAllBtn: document.getElementById("clearAllBtn"),
+      midiInputSelect: document.getElementById("midiInputSelect"),
+      armABtn: document.getElementById("armABtn"),
+      armBBtn: document.getElementById("armBBtn"),
+      fileA: document.getElementById("fileA"),
+      fileB: document.getElementById("fileB"),
+      metaA: document.getElementById("metaA"),
+      metaB: document.getElementById("metaB"),
+      diffSummary: document.getElementById("diffSummary"),
+      onlyDiffRowsCheckbox: document.getElementById("onlyDiffRowsCheckbox"),
+      inspector: document.getElementById("inspector"),
+      diffContainer: document.getElementById("diffContainer")
+    };
+
+    function toHex(byte) {
+      return byte.toString(16).padStart(2, "0").toUpperCase();
+    }
+
+    function updateStatus(text, isReady = false) {
+      els.midiStatus.textContent = text;
+      els.midiStatus.classList.toggle("ready", isReady);
+    }
+
+    function setArmedSlot(slot) {
+      state.armedSlot = state.armedSlot === slot ? null : slot;
+      els.armABtn.classList.toggle("armed", state.armedSlot === "A");
+      els.armBBtn.classList.toggle("armed", state.armedSlot === "B");
+      els.armABtn.textContent = state.armedSlot === "A" ? "Listening for A..." : "Capture Dump A";
+      els.armBBtn.textContent = state.armedSlot === "B" ? "Listening for B..." : "Capture Dump B";
+    }
+
+    function populateMidiInputs() {
+      const inputs = Array.from(state.midiAccess.inputs.values());
+      const previousId = state.selectedInputId;
+      els.midiInputSelect.innerHTML = "";
+
+      if (inputs.length === 0) {
+        els.midiInputSelect.innerHTML = `<option value="">No MIDI inputs detected</option>`;
+        els.midiInputSelect.disabled = true;
+        els.armABtn.disabled = true;
+        els.armBBtn.disabled = true;
+        return;
+      }
+
+      inputs.forEach((input) => {
+        const opt = document.createElement("option");
+        opt.value = input.id;
+        opt.textContent = `${input.name || "Unknown MIDI Device"} (${input.manufacturer || "Generic"})`;
+        els.midiInputSelect.appendChild(opt);
+      });
+
+      els.midiInputSelect.disabled = false;
+      els.armABtn.disabled = false;
+      els.armBBtn.disabled = false;
+
+      if (inputs.some((i) => i.id === previousId)) {
+        els.midiInputSelect.value = previousId;
+      } else {
+        els.midiInputSelect.value = inputs[0].id;
+      }
+      bindSelectedInput();
+    }
+
+    function bindSelectedInput() {
+      if (!state.midiAccess) return;
+      for (const input of state.midiAccess.inputs.values()) {
+        input.onmidimessage = null;
+      }
+
+      state.selectedInputId = els.midiInputSelect.value;
+      const activeInput = state.midiAccess.inputs.get(state.selectedInputId);
+      if (!activeInput) return;
+
+      activeInput.onmidimessage = (event) => {
+        const data = event.data;
+        if (!data || data.length === 0) return;
+
+        // Ignore active sensing (0xFE) and timing clock (0xF8)
+        if (data[0] === 0xfe || data[0] === 0xf8) return;
+
+        // Capture complete SysEx message (F0 ... F7) when armed
+        if (state.armedSlot && data[0] === 0xf0) {
+          const copy = new Uint8Array(data);
+          if (state.armedSlot === "A") {
+            state.dumpA = copy;
+          } else if (state.armedSlot === "B") {
+            state.dumpB = copy;
+          }
+          setArmedSlot(null);
+          render();
+        }
+      };
+    }
+
+    async function initWebMidi() {
+      if (!navigator.requestMIDIAccess) {
+        updateStatus("Web MIDI Not Supported");
+        return;
+      }
+      try {
+        state.midiAccess = await navigator.requestMIDIAccess({ sysex: true });
+        updateStatus("SysEx MIDI Ready", true);
+        state.midiAccess.onstatechange = populateMidiInputs;
+        populateMidiInputs();
+      } catch (err) {
+        updateStatus("SysEx Permission Denied / Error");
+        console.error(err);
+      }
+    }
+
+    function loadSyxFile(fileInput, slot) {
+      const file = fileInput.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const bytes = new Uint8Array(reader.result);
+        if (slot === "A") state.dumpA = bytes;
+        if (slot === "B") state.dumpB = bytes;
+        render();
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    function inspectByte(index) {
+      const a = state.dumpA?.[index];
+      const b = state.dumpB?.[index];
+      const offsetHex = `0x${index.toString(16).padStart(4, "0").toUpperCase()}`;
+
+      const fmt = (val) =>
+        val === undefined
+          ? "—"
+          : `0x${toHex(val)} (dec: ${val}, bin: ${val.toString(2).padStart(8, "0")})`;
+
+      els.inspector.textContent = `Offset ${index} (${offsetHex}) | Dump A: ${fmt(a)} | Dump B: ${fmt(b)}`;
+    }
+
+    function render() {
+      const a = state.dumpA;
+      const b = state.dumpB;
+
+      els.metaA.textContent = a ? `${a.length} bytes` : "0 bytes";
+      els.metaB.textContent = b ? `${b.length} bytes` : "0 bytes";
+
+      if (!a && !b) {
+        els.diffSummary.textContent = "Waiting for Dump A and Dump B...";
+        els.diffContainer.innerHTML = "";
+        return;
+      }
+
+      const lenA = a ? a.length : 0;
+      const lenB = b ? b.length : 0;
+      const maxLen = Math.max(lenA, lenB);
+
+      let changedCount = 0;
+      let lengthDiffCount = 0;
+
+      for (let i = 0; i < maxLen; i++) {
+        if (i >= lenA || i >= lenB) {
+          lengthDiffCount++;
+        } else if (a[i] !== b[i]) {
+          changedCount++;
+        }
+      }
+
+      if (a && b) {
+        els.diffSummary.textContent =
+          `Max Length: ${maxLen} bytes | Changed Bytes: ${changedCount} | Length Mismatch: ${lengthDiffCount} bytes`;
+      } else {
+        els.diffSummary.textContent =
+          `Captured ${a ? "Dump A" : "Dump B"} (${maxLen} bytes). Capture or load the second dump to compare.`;
+      }
+
+      const onlyDiffs = els.onlyDiffRowsCheckbox.checked;
+      const fragment = document.createDocumentFragment();
+
+      const headerRow = document.createElement("div");
+      headerRow.className = "row header-row";
+      headerRow.innerHTML = `
+        <div>Offset</div>
+        <div>Dump A (Hex)</div>
+        <div class="col-b">Dump B (Hex)</div>
+      `;
+      fragment.appendChild(headerRow);
+
+      for (let rowStart = 0; rowStart < maxLen; rowStart += BYTES_PER_ROW) {
+        let rowHasDiff = false;
+        const groupA = document.createElement("div");
+        groupA.className = "byte-group";
+        const groupB = document.createElement("div");
+        groupB.className = "byte-group col-b";
+
+        for (let offset = 0; offset < BYTES_PER_ROW; offset++) {
+          const idx = rowStart + offset;
+          if (idx >= maxLen) break;
+
+          const valA = a && idx < a.length ? a[idx] : undefined;
+          const valB = b && idx < b.length ? b[idx] : undefined;
+
+          let status = "same";
+          if (a && b) {
+            if (valA === undefined || valB === undefined) {
+              status = "length-diff";
+              rowHasDiff = true;
+            } else if (valA !== valB) {
+              status = "changed";
+              rowHasDiff = true;
+            }
+          }
+
+          const spanA = document.createElement("span");
+          spanA.className = `byte ${valA === undefined ? "empty" : status}`;
+          spanA.textContent = valA === undefined ? "--" : toHex(valA);
+          spanA.addEventListener("click", () => inspectByte(idx));
+          spanA.addEventListener("mouseenter", () => inspectByte(idx));
+          groupA.appendChild(spanA);
+
+          const spanB = document.createElement("span");
+          spanB.className = `byte ${valB === undefined ? "empty" : status}`;
+          spanB.textContent = valB === undefined ? "--" : toHex(valB);
+          spanB.addEventListener("click", () => inspectByte(idx));
+          spanB.addEventListener("mouseenter", () => inspectByte(idx));
+          groupB.appendChild(spanB);
+        }
+
+        if (onlyDiffs && a && b && !rowHasDiff) continue;
+
+        const row = document.createElement("div");
+        row.className = "row";
+
+        const offsetCell = document.createElement("div");
+        offsetCell.className = "offset";
+        offsetCell.textContent = rowStart.toString(16).padStart(4, "0").toUpperCase();
+
+        row.appendChild(offsetCell);
+        row.appendChild(groupA);
+        row.appendChild(groupB);
+        fragment.appendChild(row);
+      }
+
+      els.diffContainer.innerHTML = "";
+      els.diffContainer.appendChild(fragment);
+    }
+
+    // Event bindings
+    els.connectMidiBtn.addEventListener("click", initWebMidi);
+    els.midiInputSelect.addEventListener("change", bindSelectedInput);
+    els.armABtn.addEventListener("click", () => setArmedSlot("A"));
+    els.armBBtn.addEventListener("click", () => setArmedSlot("B"));
+    els.fileA.addEventListener("change", () => loadSyxFile(els.fileA, "A"));
+    els.fileB.addEventListener("change", () => loadSyxFile(els.fileB, "B"));
+    els.onlyDiffRowsCheckbox.addEventListener("change", render);
+    els.clearAllBtn.addEventListener("click", () => {
+      state.dumpA = null;
+      state.dumpB = null;
+      els.fileA.value = "";
+      els.fileB.value = "";
+      setArmedSlot(null);
+      render();
+    });
+  </script>
+</body>
+</html>
