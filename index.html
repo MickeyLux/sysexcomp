@@ -59,6 +59,11 @@
       margin: 0 0 0.5rem 0;
       font-size: 0.96rem;
       color: var(--accent);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 0.5rem;
     }
 
     .pill {
@@ -68,11 +73,17 @@
       background: var(--surface-alt);
       border: 1px solid var(--border);
       color: var(--muted);
+      font-weight: 500;
     }
 
     .pill.ready {
       border-color: var(--ok);
       color: #86efac;
+    }
+
+    .pill.warn {
+      border-color: var(--warn);
+      color: #fde68a;
     }
 
     .row {
@@ -197,9 +208,29 @@
     </header>
 
     <section class="panel">
+      <h2>
+        <span>Reference Template (templateBytes)</span>
+        <span id="templateStatusPill" class="pill warn">localStorage: Not Saved</span>
+      </h2>
+      <div class="row">
+        <button id="armTemplateBtn" disabled>Arm Save Template (MIDI IN)</button>
+        <button id="promoteCurrentBaseBtn">Save Active Baseline as Template</button>
+        <label class="file-btn">Load Template .syx
+          <input type="file" id="templateFileInput" accept=".syx,.bin,application/octet-stream" />
+        </label>
+        <button id="downloadTemplateBtn" disabled>Download template.syx</button>
+        <button id="clearTemplateBtn" disabled>Clear Template</button>
+      </div>
+      <div id="templateMetaLine" class="muted mono" style="margin-top:0.5rem;">
+        No 148-byte template stored in localStorage yet. Capture a clean patch dump to preserve fixed header and unmapped bytes.
+      </div>
+    </section>
+
+    <section class="panel">
       <h2>Send Single Patch Test (Scratch Slot)</h2>
       <div class="row">
         <select id="sendSourceSelect">
+          <option value="template">Saved Reference Template</option>
           <option value="baseline">Current Param: Baseline Dump</option>
           <option value="changed">Current Param: Changed Dump</option>
           <option value="custom">Loaded .syx File</option>
@@ -270,7 +301,7 @@
     </section>
 
     <section class="panel">
-      <h2>Export Mapping for Implementation</h2>
+      <h2>Export Mapping &amp; Template for Implementation</h2>
       <div class="row" style="margin-bottom:0.5rem;">
         <button id="copyJsonBtn" class="primary">Copy JSON</button>
         <button id="downloadJsonBtn">Download mapping.json</button>
@@ -282,6 +313,7 @@
 
   <script>
     const STORAGE_KEY = "dg60fx_sysex_guided_map_v1";
+    const TEMPLATE_STORAGE_KEY = "dg60fx_template_sysex_v1";
 
     const PARAMETERS = [
       { key: "ampMode", type: "enum", hint: "Switch Amp Mode (e.g. Clean -> Crunch -> Lead 2)" },
@@ -323,7 +355,7 @@
       }
       return {
         updatedAt: new Date().toISOString(),
-        checksumOffset: null,
+        checksumOffset: 146,
         records
       };
     }
@@ -334,7 +366,7 @@
         if (!raw) return defaultStore();
         const parsed = JSON.parse(raw);
         const base = defaultStore();
-        base.checksumOffset = parsed.checksumOffset ?? null;
+        base.checksumOffset = parsed.checksumOffset ?? 146;
         for (const p of PARAMETERS) {
           if (parsed.records?.[p.key]) {
             base.records[p.key] = { ...base.records[p.key], ...parsed.records[p.key] };
@@ -346,11 +378,25 @@
       }
     }
 
+    function loadTemplateRecord() {
+      try {
+        const raw = localStorage.getItem(TEMPLATE_STORAGE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed?.hex) || parsed.hex.length === 0) return null;
+        return parsed;
+      } catch {
+        return null;
+      }
+    }
+
     const store = loadStore();
+    let templateRecord = loadTemplateRecord();
+
     const runtime = {
       midiAccess: null,
       currentParamIdx: 0,
-      armedTarget: null, // "baseline" | "changed" | null
+      armedTarget: null, // "baseline" | "changed" | "template" | null
       customSendHex: null
     };
 
@@ -361,6 +407,13 @@
       midiOutputSelect: document.getElementById("midiOutputSelect"),
       checksumOffsetInput: document.getElementById("checksumOffsetInput"),
       resetStorageBtn: document.getElementById("resetStorageBtn"),
+      templateStatusPill: document.getElementById("templateStatusPill"),
+      armTemplateBtn: document.getElementById("armTemplateBtn"),
+      promoteCurrentBaseBtn: document.getElementById("promoteCurrentBaseBtn"),
+      templateFileInput: document.getElementById("templateFileInput"),
+      downloadTemplateBtn: document.getElementById("downloadTemplateBtn"),
+      clearTemplateBtn: document.getElementById("clearTemplateBtn"),
+      templateMetaLine: document.getElementById("templateMetaLine"),
       sendSourceSelect: document.getElementById("sendSourceSelect"),
       sendFileInput: document.getElementById("sendFileInput"),
       sendSysexBtn: document.getElementById("sendSysexBtn"),
@@ -395,10 +448,59 @@
       localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
     }
 
+    function saveTemplateHexList(hexList, sourceLabel = "MIDI IN") {
+      const u8 = hexListToBytes(hexList);
+      if (u8.length < 2 || u8[0] !== 0xf0 || u8[u8.length - 1] !== 0xf7) {
+        els.templateMetaLine.textContent = "Rejected: SysEx template must start with F0 and end with F7.";
+        return false;
+      }
+      templateRecord = {
+        savedAt: new Date().toISOString(),
+        source: sourceLabel,
+        length: u8.length,
+        hex: hexList
+      };
+      localStorage.setItem(TEMPLATE_STORAGE_KEY, JSON.stringify(templateRecord));
+      return true;
+    }
+
+    function clearTemplateStorage() {
+      localStorage.removeItem(TEMPLATE_STORAGE_KEY);
+      templateRecord = null;
+    }
+
+    function updateTemplateIndicator() {
+      const activeRec = store.records[PARAMETERS[runtime.currentParamIdx].key];
+      els.promoteCurrentBaseBtn.disabled = !activeRec?.baselineHex;
+
+      if (!templateRecord) {
+        els.templateStatusPill.textContent = "localStorage: Not Saved";
+        els.templateStatusPill.classList.remove("ready");
+        els.templateStatusPill.classList.add("warn");
+        els.downloadTemplateBtn.disabled = true;
+        els.clearTemplateBtn.disabled = true;
+        els.templateMetaLine.textContent =
+          "No 148-byte template stored in localStorage yet. Capture a clean patch dump to preserve fixed header and unmapped bytes.";
+        return;
+      }
+
+      const lenOk = templateRecord.length === 148;
+      els.templateStatusPill.textContent = `localStorage: Saved (${templateRecord.length}B)`;
+      els.templateStatusPill.classList.toggle("ready", lenOk);
+      els.templateStatusPill.classList.toggle("warn", !lenOk);
+      els.downloadTemplateBtn.disabled = false;
+      els.clearTemplateBtn.disabled = false;
+
+      const headerPreview = templateRecord.hex.slice(0, 14).join(" ");
+      els.templateMetaLine.textContent =
+        `Key "${TEMPLATE_STORAGE_KEY}" | ${templateRecord.length}B | Source: ${templateRecord.source} | Saved: ${templateRecord.savedAt} | Header: ${headerPreview} ...`;
+    }
+
     function getSelectedSendBytes() {
       const param = PARAMETERS[runtime.currentParamIdx];
       const rec = store.records[param.key];
       const mode = els.sendSourceSelect.value;
+      if (mode === "template" && templateRecord?.hex) return hexListToBytes(templateRecord.hex);
       if (mode === "baseline" && rec.baselineHex) return hexListToBytes(rec.baselineHex);
       if (mode === "changed" && rec.changedHex) return hexListToBytes(rec.changedHex);
       if (mode === "custom" && runtime.customSendHex) return hexListToBytes(runtime.customSendHex);
@@ -472,8 +574,11 @@
       runtime.armedTarget = runtime.armedTarget === target ? null : target;
       els.armBaseBtn.classList.toggle("armed", runtime.armedTarget === "baseline");
       els.armChgBtn.classList.toggle("armed", runtime.armedTarget === "changed");
+      els.armTemplateBtn.classList.toggle("armed", runtime.armedTarget === "template");
+
       els.armBaseBtn.textContent = runtime.armedTarget === "baseline" ? "Listening Baseline..." : "Arm Baseline Capture";
       els.armChgBtn.textContent = runtime.armedTarget === "changed" ? "Listening Changed..." : "Arm Changed Capture";
+      els.armTemplateBtn.textContent = runtime.armedTarget === "template" ? "Listening Template..." : "Arm Save Template (MIDI IN)";
     }
 
     function populateParamSelect() {
@@ -539,7 +644,12 @@
           </tr>`;
       }).join("");
 
-      els.exportArea.value = JSON.stringify(store, null, 2);
+      const exportBundle = {
+        ...store,
+        templateBytes: templateRecord
+      };
+      els.exportArea.value = JSON.stringify(exportBundle, null, 2);
+      updateTemplateIndicator();
       updateSendControls();
     }
 
@@ -553,9 +663,17 @@
         const data = event.data;
         if (!data || data[0] !== 0xf0 || !runtime.armedTarget) return;
 
+        const hexArr = bytesToHexList(new Uint8Array(data));
+
+        if (runtime.armedTarget === "template") {
+          saveTemplateHexList(hexArr, "MIDI IN");
+          setArmed(null);
+          render();
+          return;
+        }
+
         const param = PARAMETERS[runtime.currentParamIdx];
         const rec = store.records[param.key];
-        const hexArr = bytesToHexList(new Uint8Array(data));
 
         if (runtime.armedTarget === "baseline") {
           rec.baselineHex = hexArr;
@@ -579,16 +697,17 @@
         els.midiStatus.textContent = "SysEx MIDI Ready";
         els.midiStatus.classList.add("ready");
 
-        const refreshPorts = () => {
-          const inputs = Array.from(runtime.midiAccess.inputs.values());
+        const refreshInputs = () => {
+          const list = Array.from(runtime.midiAccess.inputs.values());
           const outputs = Array.from(runtime.midiAccess.outputs.values());
 
-          els.midiInputSelect.innerHTML = inputs.length
-            ? inputs.map((i) => `<option value="${i.id}">IN: ${i.name || "MIDI Input"}</option>`).join("")
+          els.midiInputSelect.innerHTML = list.length
+            ? list.map((i) => `<option value="${i.id}">IN: ${i.name || "MIDI Input"}</option>`).join("")
             : `<option value="">No MIDI inputs</option>`;
-          els.midiInputSelect.disabled = inputs.length === 0;
-          els.armBaseBtn.disabled = inputs.length === 0;
-          els.armChgBtn.disabled = inputs.length === 0;
+          els.midiInputSelect.disabled = list.length === 0;
+          els.armBaseBtn.disabled = list.length === 0;
+          els.armChgBtn.disabled = list.length === 0;
+          els.armTemplateBtn.disabled = list.length === 0;
 
           els.midiOutputSelect.innerHTML = outputs.length
             ? outputs.map((o) => `<option value="${o.id}">OUT: ${o.name || "MIDI Output"}</option>`).join("")
@@ -599,8 +718,8 @@
           updateSendControls();
         };
 
-        runtime.midiAccess.onstatechange = refreshPorts;
-        refreshPorts();
+        runtime.midiAccess.onstatechange = refreshInputs;
+        refreshInputs();
       } catch (err) {
         els.midiStatus.textContent = `${err.name}: ${err.message}`;
       }
@@ -611,6 +730,45 @@
     els.midiOutputSelect.addEventListener("change", updateSendControls);
     els.sendSourceSelect.addEventListener("change", updateSendControls);
     els.sendSysexBtn.addEventListener("click", sendSelectedSysEx);
+
+    els.armTemplateBtn.addEventListener("click", () => setArmed("template"));
+
+    els.promoteCurrentBaseBtn.addEventListener("click", () => {
+      const param = PARAMETERS[runtime.currentParamIdx];
+      const rec = store.records[param.key];
+      if (!rec?.baselineHex) return;
+      saveTemplateHexList([...rec.baselineHex], `Baseline (${param.key})`);
+      render();
+    });
+
+    els.templateFileInput.addEventListener("change", () => {
+      const file = els.templateFileInput.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const hexArr = bytesToHexList(new Uint8Array(reader.result));
+        saveTemplateHexList(hexArr, `File (${file.name})`);
+        render();
+      };
+      reader.readAsArrayBuffer(file);
+    });
+
+    els.downloadTemplateBtn.addEventListener("click", () => {
+      if (!templateRecord?.hex) return;
+      const bytes = hexListToBytes(templateRecord.hex);
+      const blob = new Blob([bytes], { type: "application/octet-stream" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "dg60fx-template.syx";
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    els.clearTemplateBtn.addEventListener("click", () => {
+      clearTemplateStorage();
+      render();
+    });
 
     els.sendFileInput.addEventListener("change", () => {
       const file = els.sendFileInput.files?.[0];
@@ -701,7 +859,7 @@
       saveStore();
       setArmed(null);
       render();
-      els.exportFeedback.textContent = "Cleared saved localStorage map.";
+      els.exportFeedback.textContent = "Cleared saved localStorage map (template preserved).";
     });
 
     render();
